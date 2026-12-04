@@ -305,6 +305,31 @@ const SEED = {
       tierBonusAmount: 0,     // +R$100 fixos a partir da Meta 2
     },
   },
+  '2026-11': {
+    label: 'Novembro/2026',
+    revenue: 8940.00,
+    goalsActual: { limpeza: 25, arcada: 0, hofPatients: 1 },
+    categories: [
+      { key: 'limpeza', name: 'Limpeza', value: 6250.00, qty: 25, unit: 'unidades' },
+      { key: 'clareamento', name: 'Clareamento Dental a Laser', value: 1000.00, qty: 1, unit: 'unidade' },
+      { key: 'hof', name: 'HOF (Botox, Ácido Hialurônico, Fios)', value: 820.00, qty: 1, unit: 'paciente' },
+      { key: 'resina', name: 'Resina', value: 400.00, qty: 1, unit: 'unidade' },
+      { key: 'contencao', name: 'Contenção Higiênica', value: 390.00, qty: 1, unit: 'unidade' },
+      { key: 'remocaoResina', name: 'Remoção de Resina', value: 80.00, qty: 1, unit: 'unidade' },
+    ],
+    commission: {
+      tierLabel: 'Meta 1 — até 45 avaliações líquidas',
+      tierPct: 0.30,
+      netReviews: 2,
+      photoBonusPct: 0,
+      photoBonusAmount: 0,
+      writingBonusUnlocked: true,
+      writingBonusAmount: 100,
+      writingPct: 100,
+      bonusLocked: true,
+      tierBonusAmount: 0,
+    },
+  },
 };
 
 const PALETTE = ['#4C8DFF', '#F5A623', '#2DD4C8', '#8B5CF6', '#22C58B', '#E5484D', '#8A93A3', '#5B6470'];
@@ -434,10 +459,10 @@ function renderContent(){
     </section>
   `;
 
-  // Procedure cards (excludes minor/one-off items — they still count in revenue & pie chart)
-  const CARD_EXCLUDE = ['lentes', 'coroa', 'lentesExterno', 'contencao', 'nucleo', 'endo', 'clareamento', 'assinatura'];
+  // Procedure cards: only the main procedures (the others still count in revenue & pie chart)
+  const CARD_INCLUDE = ['limpeza', 'arcada', 'hof', 'placa'];
   const procGrid = document.getElementById('procGrid');
-  month.categories.filter(cat => !CARD_EXCLUDE.includes(cat.key)).forEach(cat => {
+  month.categories.filter(cat => CARD_INCLUDE.includes(cat.key)).forEach(cat => {
     const prevCat = prev ? findCategory(prev.categories, cat.key) : undefined;
     const prevQty = prevCat ? prevCat.qty : (prev ? 0 : undefined);
     const card = document.createElement('div');
