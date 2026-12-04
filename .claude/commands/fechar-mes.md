@@ -1,6 +1,6 @@
 ---
-description: Fecha o mês no Painel de Vendas do CS a partir do CSV novo da pasta e publica no GitHub (com confirmação)
-argument-hint: [arquivo.csv opcional]
+description: Fecha o mês no Painel de Vendas do CS a partir do vendas_cs_AAAA-MM.csv da pasta e publica no GitHub (com confirmação)
+argument-hint: [vendas_cs_AAAA-MM.csv opcional]
 ---
 
 Você vai fazer o fechamento mensal do Painel de Vendas do CS. A usuária (Helena) não é programadora: fale em
@@ -15,19 +15,22 @@ Observações técnicas (não precisa explicar para ela):
 
 ## 1. Atualizar e achar o CSV
 1. Rode `git pull --ff-only origin main` para pegar a versão publicada mais recente. Se falhar, pare e explique.
-2. Arquivo CSV: use `$ARGUMENTS` se ela informou um. Senão, liste os `*.csv` da pasta. Rode o script em modo
-   simulação em cada um (passo 2) para descobrir o mês; use o CSV cujo mês **ainda não tem aba** no painel.
-   Se houver mais de um candidato, ou nenhum, pergunte qual usar.
+2. Arquivo CSV: use `$ARGUMENTS` se ela informou um. Senão, procure `vendas_cs_AAAA-MM.csv` na pasta e use o
+   do mês que **ainda não tem aba** no painel (o mês está no nome do arquivo). Se houver mais de um candidato, ou
+   nenhum, pergunte qual usar. Arquivos em outro formato (ex.: o antigo `consulta novembro.csv`) não servem: o
+   script recusa e diz quais colunas faltam.
 
-## 2. Simular e conferir os nomes (passo 5)
+## 2. Simular e conferir (passo 5)
 1. Rode `node scripts/fechar-mes.js "<csv>" --simular`.
-2. Mostre a ela os nomes que aparecem nas colunas `vendedor` e `sdr` (o script avisa se alguém do CS —
-   Helena, Emanuelly, Rebeca — não apareceu) e quantas vendas foram contadas.
-   Se aparecer um nome novo parecido com alguém do CS (apelido, sobrenome diferente), pergunte.
-3. Se o script avisar "procedimentos sem categoria definida", mostre quais são e pergunte se devem entrar numa
-   categoria existente (ex.: Arcada, HOF). Se sim, adicione a regra na lista `CATEGORIAS` de
-   `scripts/fechar-mes.js` e simule de novo.
-4. ⏸ Peça confirmação dos nomes e da lista antes de seguir.
+2. Mostre a ela: número de vendas (linhas com `primeira_linha_da_venda = sim`), faturamento, e as vendas por
+   pessoa da coluna `cs_da_venda` (o script avisa se alguém do CS — Helena, Emanuelly, Rebeca — não apareceu, ou
+   se aparecer alguém de fora do CS).
+3. Se o script mostrar "ATENÇÃO — conferências do arquivo" (venda sem ou com mais de uma linha "sim", soma do
+   `valor_com_desconto_rateado` diferente do `valor_total_venda`, mês do nome diferente do mês das vendas),
+   explique cada aviso em linguagem simples. Não corrija o CSV por conta própria.
+4. Se aparecer "categoria_painel desconhecida", mostre qual é e pergunte se ela deve virar uma categoria nova ou
+   ser tratada como uma existente. Ajuste o mapa `CATEGORIAS` de `scripts/fechar-mes.js` e simule de novo.
+5. ⏸ Peça confirmação antes de seguir.
 
 ## 3. Avaliações do Google (passo 6)
 1. Ofereça ler os números no painel de avaliações (https://helenahaddad.github.io/avaliacoes-aspekto/) com o
@@ -37,8 +40,8 @@ Observações técnicas (não precisa explicar para ela):
 3. ⏸ Pergunte se ela confirma esses três números, prefere informar outros, ou deixar a comissão **Pendente**.
 
 ## 4. Gravar e conferir (passo 7)
-1. Com números: `node scripts/fechar-mes.js "<csv>" --avaliacoes N --foto P --escrita P`
-   Sem números: `node scripts/fechar-mes.js "<csv>"` (comissão fica "Pendente").
+1. Com números: `node scripts/fechar-mes.js "vendas_cs_AAAA-MM.csv" --avaliacoes N --foto P --escrita P`
+   Sem números: `node scripts/fechar-mes.js "vendas_cs_AAAA-MM.csv"` (comissão fica "Pendente").
    Se a aba do mês já existir e ela quiser refazer, acrescente `--substituir`.
 2. Confira com `git diff --stat` que só o `index.html` mudou (além de ajustes no script, se houve).
 3. Abra o painel local com `preview_start` (configuração "painel" do `.claude/launch.json`), clique na aba do mês

@@ -2,11 +2,15 @@
 /*
  * Fechamento mensal do Painel de Vendas — CS
  *
- * Lê o CSV de vendas do mês, filtra as vendas do time de CS e adiciona
- * (ou substitui) a aba do mês no index.html.
+ * Lê o arquivo vendas_cs_AAAA-MM.csv (uma linha por procedimento, só vendas do CS)
+ * e adiciona (ou substitui) a aba do mês no index.html.
+ *
+ *   - categoria_painel            → categoria usada nas metas e nos gráficos
+ *   - valor_com_desconto_rateado  → valor de cada procedimento
+ *   - valor_total_venda           → faturamento, contado só na linha com primeira_linha_da_venda = sim
  *
  * Uso:
- *   node scripts/fechar-mes.js "<arquivo.csv>" [opções]
+ *   node scripts/fechar-mes.js "vendas_cs_2026-12.csv" [opções]
  *
  * Opções:
  *   --avaliacoes N   avaliações 5★ LÍQUIDAS do mês (já descontadas as de 1–2★)
@@ -22,31 +26,27 @@ const path = require('path');
 const vm = require('vm');
 
 // ---------------- Configuração ----------------
-// Quem é do CS: nomes que começam assim, na coluna "vendedor" OU na coluna "sdr".
+// Quem é do CS (conferido na coluna cs_da_venda; nomes que começam assim).
 const CS_NOMES = ['helena', 'emanuelly', 'rebeca'];
+
+const COLUNAS = ['venda', 'data_aprovacao', 'prontuario', 'cs_da_venda', 'procedimento', 'categoria_painel',
+  'valor_com_desconto_rateado', 'valor_total_venda', 'primeira_linha_da_venda'];
 
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho',
   'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
-// Como cada procedimento do CSV vira uma categoria do painel (a primeira regra que bater vence).
-// O texto é comparado sem acentos e em minúsculas.
-const CATEGORIAS = [
-  { re: /arcada/, key: 'arcada', name: 'Arcada', unit: 'unidade' },
-  { re: /plano de assinatura/, key: 'assinatura', name: 'Plano de Assinatura de Limpeza', unit: 'plano' },
-  { re: /limpeza/, key: 'limpeza', name: 'Limpeza', unit: 'unidade' },
-  { re: /botox|acido hialuronico|hialuronidase|\bfios?\b/, key: 'hof', name: 'HOF (Botox, Ácido Hialurônico, Fios)', unit: 'paciente' },
-  { re: /placa de bruxismo/, key: 'placa', name: 'Placa de Bruxismo', unit: 'unidade' },
-  { re: /lentes de contato/, key: 'lentes', name: 'Lentes de Contato (individuais)', unit: 'unidade' },
-  { re: /coroa/, key: 'coroa', name: 'Coroa de Cerâmica (E.Max)', unit: 'unidade' },
-  { re: /nucleo/, key: 'nucleo', name: 'Núcleo de Fibra de Vidro', unit: 'unidade' },
-  { re: /endodont/, key: 'endo', name: 'Tratamento Endodôntico', unit: 'unidade' },
-  { re: /clareamento.*laser/, key: 'clareamento', name: 'Clareamento Dental a Laser', unit: 'unidade' },
-  { re: /clareamento/, key: 'clareamentoConv', name: 'Clareamento Convencional', unit: 'unidade' },
-  { re: /contencao/, key: 'contencao', name: 'Contenção Higiênica', unit: 'unidade' },
-  { re: /remocao resina/, key: 'remocaoResina', name: 'Remoção de Resina', unit: 'unidade' },
-  { re: /^resina/, key: 'resina', name: 'Resina', unit: 'unidade' },
-  { re: /gengivoplastia/, key: 'gengivoplastia', name: 'Gengivoplastia', unit: 'unidade' },
-];
+// Valores da coluna categoria_painel → chave e nome usados no painel.
+// As chaves são as mesmas dos meses antigos, para a comparação com o mês anterior funcionar.
+// Categoria que não estiver aqui entra com o próprio nome (e o script avisa).
+const CATEGORIAS = {
+  'arcada': { key: 'arcada', name: 'Arcada', unit: 'unidade' },
+  'limpeza': { key: 'limpeza', name: 'Limpeza', unit: 'unidade' },
+  'hof': { key: 'hof', name: 'HOF (Botox, Ácido Hialurônico, Fios)', unit: 'paciente' },
+  'placa de bruxismo': { key: 'placa', name: 'Placa de Bruxismo', unit: 'unidade' },
+  'coroa de ceramica (e.max)': { key: 'coroa', name: 'Coroa de Cerâmica (E.Max)', unit: 'unidade' },
+  'lentes de contato (individuais)': { key: 'lentes', name: 'Lentes de Contato (individuais)', unit: 'unidade' },
+  'outros': { key: 'outros', name: 'Outros', unit: 'unidade' },
+};
 
 // Regras de comissão (Política de Remuneração – Equipe de CS)
 const COMISSAO_BASE = 0.03;
@@ -87,7 +87,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a.startsWith('--')) opt[a.slice(2)] = args[++i];
   else posicionais.push(a);
 }
-if (!posicionais[0]) falhar('informe o arquivo CSV. Ex.: node scripts/fechar-mes.js "consulta novembro.csv"');
+if (!posicionais[0]) falhar('informe o arquivo CSV. Ex.: node scripts/fechar-mes.js "vendas_cs_2026-12.csv"');
 const csvPath = path.resolve(posicionais[0]);
 const htmlPath = path.resolve(__dirname, '..', 'index.html');
 if (!fs.existsSync(csvPath)) falhar('CSV não encontrado: ' + csvPath);
@@ -95,8 +95,8 @@ if (!fs.existsSync(csvPath)) falhar('CSV não encontrado: ' + csvPath);
 // ---------------- Leitura do CSV ----------------
 const linhas = fs.readFileSync(csvPath, 'utf8').replace(/^﻿/, '').split(/\r?\n/).filter(l => l.trim());
 const cab = linhas[0].split(';').map(c => c.trim());
-for (const c of ['venda', 'aprovada_em', 'prontuario', 'procedimento', 'quantidade', 'valor_item', 'valor_total_venda', 'vendedor', 'sdr']) {
-  if (!cab.includes(c)) falhar(`a coluna "${c}" não existe no CSV. Colunas encontradas: ${cab.join(', ')}`);
+for (const c of COLUNAS) {
+  if (!cab.includes(c)) falhar(`a coluna "${c}" não existe no CSV. Este script espera o arquivo vendas_cs_AAAA-MM.csv. Colunas encontradas: ${cab.join(', ')}`);
 }
 const rows = linhas.slice(1).map((l, i) => {
   const c = l.split(';');
@@ -105,54 +105,65 @@ const rows = linhas.slice(1).map((l, i) => {
 });
 
 // Mês do arquivo (todas as linhas devem ser do mesmo mês)
-const meses = [...new Set(rows.map(r => r.aprovada_em.slice(3, 10)))];
+const meses = [...new Set(rows.map(r => r.data_aprovacao.slice(3, 10)))];
 if (meses.length !== 1) falhar('o CSV tem vendas de mais de um mês: ' + meses.join(', '));
 const [mm, aaaa] = meses[0].split('/');
 const chave = `${aaaa}-${mm}`;
 const rotulo = `${MESES[parseInt(mm, 10) - 1]}/${aaaa}`;
+const avisos = [];
+const mesNome = (path.basename(csvPath).match(/(\d{4}-\d{2})/) || [])[1];
+if (mesNome && mesNome !== chave) avisos.push(`o nome do arquivo diz ${mesNome}, mas as vendas são de ${chave}.`);
 
-// Agrupa por venda; a venda é do CS se alguma linha tiver alguém do CS como vendedor ou SDR
+// Agrupa as linhas por venda e confere a consistência de cada venda
 const vendas = new Map();
 for (const r of rows) {
   if (!vendas.has(r.venda)) vendas.set(r.venda, []);
   vendas.get(r.venda).push(r);
 }
-const vendasCS = [...vendas.entries()].filter(([, rs]) => rs.some(r => isCS(r.vendedor) || isCS(r.sdr)));
+const ehPrimeira = r => semAcento(r.primeira_linha_da_venda) === 'sim';
+for (const [venda, rs] of vendas) {
+  const nSim = rs.filter(ehPrimeira).length;
+  if (nSim !== 1) avisos.push(`venda ${venda}: ${nSim} linhas com primeira_linha_da_venda = sim (deveria ser 1).`);
+  const totais = new Set(rs.map(r => numero(r.valor_total_venda)));
+  if (totais.size > 1) avisos.push(`venda ${venda}: valor_total_venda diferente entre as linhas.`);
+  const somaRateio = r2(rs.reduce((s, r) => s + numero(r.valor_com_desconto_rateado), 0));
+  const total = numero(rs[0].valor_total_venda);
+  if (Math.abs(somaRateio - total) > 0.01) avisos.push(`venda ${venda}: soma do rateado (${brl(somaRateio)}) ≠ valor_total_venda (${brl(total)}).`);
+  const csDaVenda = new Set(rs.map(r => r.cs_da_venda));
+  for (const p of csDaVenda) if (!isCS(p)) avisos.push(`venda ${venda}: cs_da_venda "${p}" não é do time de CS.`);
+}
 
 // ---------------- Cálculos ----------------
-let faturamento = 0;
+// Faturamento: valor_total_venda só na primeira linha de cada venda
+let faturamento = rows.filter(ehPrimeira).reduce((s, r) => s + numero(r.valor_total_venda), 0);
+const nVendas = rows.filter(ehPrimeira).length;
+
 const cats = new Map();
 const pacientesHOF = new Set();
 const naoMapeados = new Set();
 const pessoas = {};
+for (const [, rs] of vendas) { const p = rs[0].cs_da_venda; pessoas[p] = (pessoas[p] || 0) + 1; }
 
-for (const [venda, rs] of vendasCS) {
-  const total = numero(rs[0].valor_total_venda);
-  faturamento += total; // cada venda soma uma única vez
-  const quem = rs[0];
-  for (const p of new Set([quem.vendedor, quem.sdr])) if (isCS(p)) pessoas[p] = (pessoas[p] || 0) + 1;
-
-  const somaItens = rs.reduce((s, r) => s + numero(r.valor_item), 0);
-  for (const r of rs) {
-    const vItem = numero(r.valor_item);
-    if (vItem <= 0) continue; // vouchers e itens gratuitos não entram
-    const nome = semAcento(r.procedimento);
-    let def = CATEGORIAS.find(c => c.re.test(nome));
-    if (!def) {
-      const limpo = r.procedimento.replace(/\s*\(Glide[^)]*\)/i, '').trim();
-      def = { key: semAcento(limpo).replace(/[^a-z0-9]+(.)?/g, (_, ch) => ch ? ch.toUpperCase() : ''), name: limpo, unit: 'unidade' };
-      naoMapeados.add(r.procedimento);
-    }
-    // o valor da venda (com desconto) é dividido entre os itens na proporção do valor de cada item
-    const valor = somaItens > 0 ? total * vItem / somaItens : 0;
-    if (!cats.has(def.key)) cats.set(def.key, { key: def.key, name: def.name, unit: def.unit, value: 0, qty: 0 });
-    const c = cats.get(def.key);
-    c.value += valor;
-    if (def.key === 'hof') pacientesHOF.add(r.prontuario);
-    else c.qty += Math.max(1, parseInt(r.quantidade, 10) || 1);
+for (const r of rows) {
+  const valor = numero(r.valor_com_desconto_rateado);
+  if (valor <= 0) continue; // vouchers e itens gratuitos não entram em quantidade
+  let def = CATEGORIAS[semAcento(r.categoria_painel)];
+  if (!def) {
+    const nome = r.categoria_painel || 'Sem categoria';
+    def = { key: semAcento(nome).replace(/[^a-z0-9]+(.)?/g, (_, ch) => ch ? ch.toUpperCase() : ''), name: nome, unit: 'unidade' };
+    naoMapeados.add(nome);
   }
+  if (!cats.has(def.key)) cats.set(def.key, { key: def.key, name: def.name, unit: def.unit, value: 0, qty: 0 });
+  const c = cats.get(def.key);
+  c.value += valor;
+  // cada linha conta 1 (1 arcada, 1 limpeza...). A coluna "quantidade" não é usada:
+  // nela uma arcada vem como 10 dentes e um plano de assinatura como 9 meses.
+  if (def.key === 'hof') pacientesHOF.add(r.prontuario); // HOF conta pacientes distintos
+  else c.qty += 1;
 }
 if (cats.has('hof')) cats.get('hof').qty = pacientesHOF.size;
+const somaCats = r2([...cats.values()].reduce((s, c) => s + c.value, 0));
+if (Math.abs(somaCats - r2(faturamento)) > 0.01) avisos.push(`a soma dos procedimentos (${brl(somaCats)}) é diferente do faturamento (${brl(faturamento)}).`);
 
 // Ajusta arredondamento para que a soma das categorias bata exatamente com o faturamento
 const categorias = [...cats.values()].map(c => ({ ...c, value: r2(c.value), unit: plural(c.unit, c.qty) }))
@@ -214,8 +225,8 @@ const ticket = nProc ? faturamento / nProc : 0;
 const varPct = (a, b) => b ? ((a - b) / b * 100).toFixed(1).replace('.', ',') + '%' : '—';
 const L = [];
 L.push(`\n===== FECHAMENTO ${rotulo.toUpperCase()} (${path.basename(csvPath)}) =====`);
-L.push(`Vendas do CS (vendedor ou SDR): ${vendasCS.length} de ${vendas.size} vendas do arquivo`);
-L.push(`Pessoas do CS encontradas: ${Object.entries(pessoas).map(([p, n]) => `${p} (${n})`).join(', ') || 'nenhuma'}`);
+L.push(`Vendas: ${nVendas} (linhas com primeira_linha_da_venda = sim) · ${rows.length} linhas de procedimento`);
+L.push(`Vendas por pessoa (cs_da_venda): ${Object.entries(pessoas).map(([p, n]) => `${p} (${n})`).join(', ') || 'nenhuma'}`);
 const ausentes = CS_NOMES.filter(n => !Object.keys(pessoas).some(p => semAcento(p).startsWith(n)));
 if (ausentes.length) L.push(`ATENÇÃO: não apareceram no CSV: ${ausentes.join(', ')}`);
 L.push('');
@@ -233,7 +244,8 @@ for (const c of categorias) {
   const pc = prev && prev.categories.find(x => x.key === c.key);
   L.push(`  ${c.name.padEnd(40)} ${String(c.qty).padStart(3)} ${c.unit.padEnd(10)} ${brl(c.value).padStart(14)}` + (prev ? `   (mês anterior: ${pc ? pc.qty : 0})` : ''));
 }
-if (naoMapeados.size) L.push(`\nATENÇÃO: procedimentos sem categoria definida (entraram com o próprio nome): ${[...naoMapeados].join(' | ')}`);
+if (naoMapeados.size) L.push(`\nATENÇÃO: categoria_painel desconhecida (entrou com o próprio nome): ${[...naoMapeados].join(' | ')}`);
+if (avisos.length) L.push('\nATENÇÃO — conferências do arquivo:\n  - ' + avisos.join('\n  - '));
 L.push('');
 if (commission) {
   const base = faturamento * COMISSAO_BASE;
