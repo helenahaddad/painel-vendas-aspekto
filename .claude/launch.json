@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "painel",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/servidor-local.js", "5500"],
+      "port": 5500
+    }
+  ]
+}
